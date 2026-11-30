@@ -105,12 +105,12 @@ function getInitialSampleState() {
   ];
 
   const rawTasks = [
-    { id: 't_1', title: '기업 3개년 재무제표 수집 및 기초 정리', diff: 'A', score: 3, status: '진행 중', progress: 50, isCarriedOver: false },
-    { id: 't_2', title: '재무비율 분석 보고서 본문 작성', diff: 'A', score: 3, status: '미시작', progress: 0, isCarriedOver: false },
-    { id: 't_3', title: '경쟁사 동종업계 동향 자료조사', diff: 'B', score: 2, status: '완료', progress: 100, isCarriedOver: false },
-    { id: 't_4', title: '중간 발표 슬라이드 PPT 템플릿 및 시각화', diff: 'B', score: 2, status: '미시작', progress: 0, isCarriedOver: false },
-    { id: 't_5', title: '발표 대본 작성 및 Q&A 예상 질문 정리', diff: 'C', score: 1, status: '미시작', progress: 0, isCarriedOver: false },
-    { id: 't_6', title: '참고문헌 및 출처 각주 정리', diff: 'C', score: 1, status: '완료', progress: 100, isCarriedOver: false }
+    { id: 't_1', title: '기업 3개년 재무제표 수집 및 기초 정리', diff: 'A', score: 3, status: '진행 중', progress: 50, dueDate: '12.02', isCarriedOver: false },
+    { id: 't_2', title: '재무비율 분석 보고서 본문 작성', diff: 'A', score: 3, status: '미시작', progress: 0, dueDate: '12.05', isCarriedOver: false },
+    { id: 't_3', title: '경쟁사 동종업계 동향 자료조사', diff: 'B', score: 2, status: '완료', progress: 100, dueDate: '12.01', isCarriedOver: false },
+    { id: 't_4', title: '중간 발표 슬라이드 PPT 템플릿 및 시각화', diff: 'B', score: 2, status: '미시작', progress: 0, dueDate: '12.04', isCarriedOver: false },
+    { id: 't_5', title: '발표 대본 작성 및 Q&A 예상 질문 정리', diff: 'C', score: 1, status: '미시작', progress: 0, dueDate: '12.06', isCarriedOver: false },
+    { id: 't_6', title: '참고문헌 및 출처 각주 정리', diff: 'C', score: 1, status: '완료', progress: 100, dueDate: '12.01', isCarriedOver: false }
   ];
 
   const balancedTasks = balanceTasksEqually(members, rawTasks);
@@ -119,7 +119,8 @@ function getInitialSampleState() {
     isInitialized: true,
     project: {
       name: '회계세무학과 2학년 기업분석 팀플',
-      deadline: '2026-11-30',
+      startDate: '2026-11-30',
+      deadline: '2026-12-07',
       kakaoUrl: 'https://open.kakao.com',
       kakaoCode: '2026',
       driveUrl: 'https://drive.google.com'
@@ -136,7 +137,8 @@ const defaultEmptyState = {
   isInitialized: false,
   project: {
     name: '회계세무학과 팀 프로젝트',
-    deadline: '',
+    startDate: '2026-11-30',
+    deadline: '2026-12-07',
     kakaoUrl: '',
     kakaoCode: '',
     driveUrl: ''
@@ -181,6 +183,41 @@ function saveState() {
   renderApp();
 }
 
+function getCurrentSimulatedDate() {
+  const baseDateStr = (state.project && state.project.startDate) || '2026-11-30';
+  let base = new Date(baseDateStr);
+  if (isNaN(base.getTime())) {
+    base = new Date(2026, 10, 30);
+  }
+  const current = new Date(base);
+  current.setDate(base.getDate() + ((state.currentDay || 1) - 1));
+
+  const days = ['일', '월', '화', '수', '목', '금', '토'];
+  const month = current.getMonth() + 1;
+  const date = current.getDate();
+  const dayName = days[current.getDay()];
+
+  return {
+    full: `${current.getFullYear()}년 ${month}월 ${date}일 (${dayName})`,
+    short: `${month}.${date}(${dayName})`,
+    iso: current.toISOString().split('T')[0]
+  };
+}
+
+function getDDayString(targetDateStr) {
+  if (!targetDateStr) return null;
+  const currentIso = getCurrentSimulatedDate().iso;
+  const curr = new Date(currentIso);
+  const target = new Date(targetDateStr);
+  if (isNaN(target.getTime())) return null;
+  const diffTime = target.getTime() - curr.getTime();
+  const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+
+  if (diffDays === 0) return 'D-Day';
+  if (diffDays > 0) return `D-${diffDays}`;
+  return `D+${Math.abs(diffDays)}`;
+}
+
 function safeCreateIcons() {
   try {
     if (window.lucide && typeof window.lucide.createIcons === 'function') {
@@ -193,11 +230,14 @@ function safeCreateIcons() {
 
 function updateHeader() {
   const dayBadge = document.getElementById('headerDayBadge');
+  const dateBadge = document.getElementById('headerDateBadge');
   const projName = document.getElementById('headerProjectName');
   const quickLinks = document.getElementById('quickLinksContainer');
   const mainNav = document.getElementById('mainNavBar');
 
+  const dateInfo = getCurrentSimulatedDate();
   if (dayBadge) dayBadge.innerText = `Day ${state.currentDay || 1}`;
+  if (dateBadge) dateBadge.innerText = dateInfo.short;
   if (projName) projName.innerText = (state.project && state.project.name) || '팀 프로젝트 관리';
 
   if (state.isInitialized && mainNav) {
@@ -412,6 +452,57 @@ function balanceTasksEqually(members, tasks) {
   });
 }
 
+function balanceUnassignedTasks(members, tasks) {
+  if (!members || members.length === 0 || !tasks || tasks.length === 0) return tasks || [];
+
+  const memberScores = {};
+  members.forEach(m => memberScores[m.id] = 0);
+
+  // 1. Calculate existing load for already assigned tasks
+  tasks.forEach(t => {
+    if (t.memberId && memberScores[t.memberId] !== undefined) {
+      memberScores[t.memberId] += (t.score || 2);
+    }
+  });
+
+  // 2. Assign unassigned tasks to the member with the lowest current load
+  return tasks.map(task => {
+    if (task.memberId && members.some(m => m.id === task.memberId)) {
+      return task;
+    }
+
+    let bestMemberId = members[0].id;
+    let minEvaluation = Infinity;
+
+    members.forEach(member => {
+      let roleMatch = false;
+      if (member.preferredRole) {
+        const pref = member.preferredRole.toLowerCase();
+        const title = (task.title || '').toLowerCase();
+        if (title.includes(pref) || (pref.includes('조사') && title.includes('조사')) ||
+            (pref.includes('ppt') && title.includes('ppt')) || (pref.includes('발표') && title.includes('발표')) ||
+            (pref.includes('보고서') && title.includes('보고서'))) {
+          roleMatch = true;
+        }
+      }
+
+      const currentLoad = memberScores[member.id] || 0;
+      const evaluation = currentLoad - (roleMatch ? 1.2 : 0);
+
+      if (evaluation < minEvaluation) {
+        minEvaluation = evaluation;
+        bestMemberId = member.id;
+      }
+    });
+
+    memberScores[bestMemberId] = (memberScores[bestMemberId] || 0) + (task.score || 2);
+    return {
+      ...task,
+      memberId: bestMemberId
+    };
+  });
+}
+
 function checkWorkloadImbalance() {
   if (!state.isInitialized || !state.members || state.members.length < 2) {
     return { isImbalanced: false };
@@ -554,6 +645,19 @@ function renderScreen1() {
             </div>
           </div>
 
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label class="block text-[11px] font-semibold text-[#6b7684] mb-1">📅 프로젝트 시작일</label>
+              <input type="date" id="initStartDate" value="${escapeHtml(state.project.startDate || '2026-11-30')}" 
+                class="w-full px-3.5 py-2 text-xs rounded-2xl border border-[#e5e8eb] bg-[#fbfcfd] focus:bg-white focus:outline-none focus:border-blue-500 transition font-medium">
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-[#6b7684] mb-1">🎯 최종 마감일</label>
+              <input type="date" id="initDeadline" value="${escapeHtml(state.project.deadline || '2026-12-07')}" 
+                class="w-full px-3.5 py-2 text-xs rounded-2xl border border-[#e5e8eb] bg-[#fbfcfd] focus:bg-white focus:outline-none focus:border-blue-500 transition font-medium">
+            </div>
+          </div>
+
           <div>
             <label class="block text-[11px] font-semibold text-[#6b7684] mb-1">공동 작업 드라이브 / 노션 링크</label>
             <input type="text" id="initDriveUrl" value="${escapeHtml(state.project.driveUrl || '')}" 
@@ -621,7 +725,7 @@ function renderScreen1() {
         <div class="space-y-2">
           <input type="text" id="newTaskTitle" placeholder="할 일 입력 (예: 기업 재무비율 분석 보고서 작성)" 
             class="w-full px-3.5 py-2.5 text-xs rounded-2xl border border-[#e5e8eb] bg-[#fbfcfd] focus:bg-white focus:outline-none focus:border-blue-500 transition">
-          <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center justify-between gap-2 flex-wrap">
             <div class="flex items-center gap-1.5 text-xs">
               <label class="cursor-pointer">
                 <input type="radio" name="taskDiff" value="A" class="hidden peer">
@@ -636,9 +740,12 @@ function renderScreen1() {
                 <span class="px-2.5 py-1.5 rounded-xl border border-emerald-200 peer-checked:bg-emerald-500 peer-checked:text-white text-emerald-600 text-[11px] font-bold transition">C (1점)</span>
               </label>
             </div>
-            <button onclick="addTaskFromInput()" class="px-3.5 py-1.5 bg-[#3182f6] hover:bg-[#1b64da] text-white rounded-xl text-xs font-bold transition flex items-center gap-1 shadow-xs">
-              <i data-lucide="plus" class="w-3.5 h-3.5"></i> 등록
-            </button>
+            <div class="flex items-center gap-1.5">
+              <input type="date" id="newTaskDueDate" class="px-2.5 py-1 text-[11px] rounded-xl border border-[#e5e8eb] bg-[#fbfcfd] focus:bg-white focus:outline-none focus:border-blue-500 text-[#4e5968] font-medium" title="마감일 선택">
+              <button onclick="addTaskFromInput()" class="px-3.5 py-1.5 bg-[#3182f6] hover:bg-[#1b64da] text-white rounded-xl text-xs font-bold transition flex items-center gap-1 shadow-xs">
+                <i data-lucide="plus" class="w-3.5 h-3.5"></i> 등록
+              </button>
+            </div>
           </div>
         </div>
 
@@ -649,6 +756,7 @@ function renderScreen1() {
               <div class="flex items-center gap-2">
                 <span class="px-2 py-0.5 rounded-lg text-[10px] font-extrabold badge-diff-${t.diff}">${t.diff} (${t.score}점)</span>
                 <span class="text-[#191f28] font-bold">${escapeHtml(t.title)}</span>
+                ${t.dueDate ? `<span class="text-[10px] text-[#6b7684] bg-white px-1.5 py-0.5 rounded border border-[#e5e8eb] font-medium">📅 ${t.dueDate}</span>` : ''}
               </div>
               <button onclick="removeTask('${t.id}')" class="text-[#8b95a1] hover:text-red-500 p-1">
                 <i data-lucide="x" class="w-3.5 h-3.5"></i>
@@ -687,6 +795,8 @@ function renderScreen2() {
   const myInProgressCount = myTasks.filter(t => t.status === '진행 중').length;
   const myEffectiveScore = myTasks.reduce((sum, t) => sum + getTaskProgressFraction(t), 0);
   const myRate = myTasks.length > 0 ? Math.round((myEffectiveScore / myTasks.length) * 100) : 0;
+  const dateInfo = getCurrentSimulatedDate();
+  const dDayBadge = getDDayString(state.project && state.project.deadline);
 
   return `
     <div class="fade-in space-y-4">
@@ -703,8 +813,22 @@ function renderScreen2() {
         }).join('')}
       </div>
 
-      <!-- Hero Progress Card (Toss Card Style with Mascot) -->
+      <!-- Hero Progress Card (Toss Card Style with Date & Mascot) -->
       <div class="bg-white rounded-3xl p-5 border border-[#f0f2f5] shadow-xs space-y-3">
+        <!-- Calendar Date & D-Day Header Bar -->
+        <div class="flex items-center justify-between text-xs border-b border-[#f0f2f5] pb-2.5">
+          <div class="flex items-center gap-1.5 text-[#191f28] font-bold">
+            <i data-lucide="calendar" class="w-3.5 h-3.5 text-blue-500"></i>
+            <span>${dateInfo.full}</span>
+          </div>
+          ${dDayBadge ? `
+            <span class="px-2.5 py-0.5 rounded-full bg-red-50 text-red-600 font-extrabold text-[10px] border border-red-100 flex items-center gap-1">
+              <i data-lucide="clock" class="w-2.5 h-2.5"></i>
+              <span>${dDayBadge}</span>
+            </span>
+          ` : ''}
+        </div>
+
         <div class="flex items-center justify-between">
           <div>
             <span class="text-[11px] font-bold text-blue-600 bg-blue-50 px-2 py-0.5 rounded-lg border border-blue-100">
@@ -747,6 +871,7 @@ function renderScreen2() {
                 <div class="flex-1">
                   <div class="flex items-center gap-1.5 mb-1.5 flex-wrap">
                     <span class="px-2 py-0.5 rounded-lg text-[10px] font-extrabold badge-diff-${task.diff || 'B'}">${task.diff || 'B'}등급</span>
+                    ${task.dueDate ? `<span class="px-2 py-0.5 rounded-lg text-[10px] font-bold bg-[#f2f4f6] text-[#4e5968] border border-[#e5e8eb]">📅 ${task.dueDate}까지</span>` : ''}
                     ${task.isCarriedOver ? '<span class="px-2 py-0.5 rounded-lg text-[10px] font-bold bg-red-50 text-red-600 border border-red-100">이월됨</span>' : ''}
                     ${isInProgress ? `<span class="px-2 py-0.5 rounded-lg text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">진행도 ${currentProgress}%</span>` : ''}
                   </div>
@@ -823,11 +948,24 @@ function renderScreen3() {
   const remainingTasks = totalTasks - completedTasks;
   const totalEffective = allTasks.reduce((sum, t) => sum + getTaskProgressFraction(t), 0);
   const overallRate = totalTasks > 0 ? Math.round((totalEffective / totalTasks) * 100) : 0;
+  const dateInfo = getCurrentSimulatedDate();
+  const dDayBadge = getDDayString(state.project && state.project.deadline);
 
   return `
     <div class="fade-in space-y-4">
       <!-- Team Progress Hero Card -->
       <div class="bg-gradient-to-br from-[#191f28] to-[#333d4b] rounded-3xl p-5 text-white shadow-xs space-y-3">
+        <div class="flex items-center justify-between text-xs text-blue-200/80 border-b border-white/10 pb-2.5">
+          <div class="flex items-center gap-1.5 font-medium">
+            <i data-lucide="calendar" class="w-3.5 h-3.5 text-blue-400"></i>
+            <span>${(state.project && state.project.startDate) || '2026-11-30'} ~ ${(state.project && state.project.deadline) || '2026-12-07'}</span>
+          </div>
+          ${dDayBadge ? `
+            <span class="px-2 py-0.5 rounded-full bg-blue-500/30 text-blue-200 border border-blue-400/30 font-extrabold text-[10px]">
+              ${dDayBadge}
+            </span>
+          ` : ''}
+        </div>
         <div class="flex items-center justify-between">
           <div>
             <p class="text-xs text-blue-200 font-semibold">팀 전체 진행률</p>
@@ -971,8 +1109,9 @@ function renderScreen4() {
             return `
               <div class="p-3.5 rounded-2xl border border-[#f0f2f5] bg-[#f9fafb] space-y-2.5">
                 <div>
-                  <div class="flex items-center gap-1.5 mb-1">
+                  <div class="flex items-center gap-1.5 mb-1 flex-wrap">
                     <span class="px-2 py-0.5 rounded-lg text-[10px] font-extrabold badge-diff-${task.diff || 'B'}">${task.diff || 'B'} (${task.score || 2}점)</span>
+                    ${task.dueDate ? `<span class="px-2 py-0.5 rounded-lg text-[10px] font-bold bg-[#f2f4f6] text-[#4e5968] border border-[#e5e8eb]">📅 ${task.dueDate}까지</span>` : ''}
                     ${task.isCarriedOver ? '<span class="px-2 py-0.5 rounded-lg text-[10px] font-bold bg-red-100 text-red-600">이월됨</span>' : ''}
                     <span class="text-[10px] text-[#8b95a1] font-medium">상태: ${task.status}</span>
                   </div>
@@ -1043,6 +1182,7 @@ function removeMember(memberId) {
 function addTaskFromInput() {
   const titleInput = document.getElementById('newTaskTitle');
   const diffRadios = document.getElementsByName('taskDiff');
+  const dueDateInput = document.getElementById('newTaskDueDate');
   if (!titleInput || !titleInput.value.trim()) return;
 
   let selectedDiff = 'B';
@@ -1051,11 +1191,25 @@ function addTaskFromInput() {
   const scoreMap = { 'A': 3, 'B': 2, 'C': 1 };
   if (!state.tasks) state.tasks = [];
 
+  let dueDateFormatted = '';
+  if (dueDateInput && dueDateInput.value) {
+    const d = new Date(dueDateInput.value);
+    if (!isNaN(d.getTime())) {
+      dueDateFormatted = `${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}`;
+    }
+  } else if (state.project && state.project.deadline) {
+    const d = new Date(state.project.deadline);
+    if (!isNaN(d.getTime())) {
+      dueDateFormatted = `${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}`;
+    }
+  }
+
   const newTask = {
     id: 't_' + Date.now() + Math.random().toString(36).substr(2, 4),
     title: titleInput.value.trim(),
     diff: selectedDiff,
     score: scoreMap[selectedDiff] || 2,
+    dueDate: dueDateFormatted,
     memberId: null,
     status: '미시작',
     progress: 0,
@@ -1065,6 +1219,7 @@ function addTaskFromInput() {
 
   state.tasks.push(newTask);
   titleInput.value = '';
+  if (dueDateInput) dueDateInput.value = '';
   saveState();
 }
 
@@ -1075,12 +1230,16 @@ function removeTask(taskId) {
 
 function generateEquallyBalancedPlan() {
   const projNameInput = document.getElementById('initProjName');
+  const startDateInput = document.getElementById('initStartDate');
+  const deadlineInput = document.getElementById('initDeadline');
   const kakaoInput = document.getElementById('initKakaoUrl');
   const kakaoCodeInput = document.getElementById('initKakaoCode');
   const driveInput = document.getElementById('initDriveUrl');
 
   if (!state.project) state.project = {};
   if (projNameInput) state.project.name = projNameInput.value.trim() || '팀 프로젝트';
+  if (startDateInput && startDateInput.value) state.project.startDate = startDateInput.value;
+  if (deadlineInput && deadlineInput.value) state.project.deadline = deadlineInput.value;
   if (kakaoInput) state.project.kakaoUrl = kakaoInput.value.trim();
   if (kakaoCodeInput) state.project.kakaoCode = kakaoCodeInput.value.trim();
   if (driveInput) state.project.driveUrl = driveInput.value.trim();
@@ -1173,11 +1332,12 @@ function advanceToNextDay() {
 
   saveState();
 
+  const simDate = getCurrentSimulatedDate();
   if (carryCount > 0) {
-    alert(`☀️ D+${state.currentDay}일차로 이동했습니다!\n미완료된 업무 ${carryCount}건이 다음 날 일정으로 자동 이월되었습니다.`);
+    alert(`☀️ D+${state.currentDay}일차 (${simDate.short})로 이동했습니다!\n미완료된 업무 ${carryCount}건이 다음 날 일정으로 자동 이월되었습니다.`);
     switchScreen(4);
   } else {
-    alert(`☀️ D+${state.currentDay}일차로 이동했습니다!`);
+    alert(`☀️ D+${state.currentDay}일차 (${simDate.short})로 이동했습니다!`);
   }
 }
 
@@ -1194,8 +1354,107 @@ function resetAllData() {
 }
 
 function loadSampleData() {
-  state = getInitialSampleState();
+  // 1. Screen 1에서 사용자가 입력 중이던 값 동기화 (작성 중인 데이터 보호)
+  const projNameInput = document.getElementById('initProjName');
+  const startDateInput = document.getElementById('initStartDate');
+  const deadlineInput = document.getElementById('initDeadline');
+  const kakaoInput = document.getElementById('initKakaoUrl');
+  const kakaoCodeInput = document.getElementById('initKakaoCode');
+  const driveInput = document.getElementById('initDriveUrl');
+
+  if (!state.project) state.project = {};
+  if (projNameInput && projNameInput.value.trim()) state.project.name = projNameInput.value.trim();
+  if (startDateInput && startDateInput.value) state.project.startDate = startDateInput.value;
+  if (deadlineInput && deadlineInput.value) state.project.deadline = deadlineInput.value;
+  if (kakaoInput && kakaoInput.value.trim()) state.project.kakaoUrl = kakaoInput.value.trim();
+  if (kakaoCodeInput && kakaoCodeInput.value.trim()) state.project.kakaoCode = kakaoCodeInput.value.trim();
+  if (driveInput && driveInput.value.trim()) state.project.driveUrl = driveInput.value.trim();
+
+  // 2. 비어 있는 기본 프로젝트 정보만 샘플 값으로 채움 (기존 값 보존)
+  if (!state.project.name || state.project.name === '회계세무학과 팀 프로젝트') {
+    state.project.name = '회계세무학과 2학년 기업분석 팀플';
+  }
+  if (!state.project.startDate) state.project.startDate = '2026-11-30';
+  if (!state.project.deadline) state.project.deadline = '2026-12-07';
+  if (!state.project.kakaoUrl) state.project.kakaoUrl = 'https://open.kakao.com';
+  if (!state.project.kakaoCode) state.project.kakaoCode = '2026';
+  if (!state.project.driveUrl) state.project.driveUrl = 'https://drive.google.com';
+
+  // 3. 기존 등록된 팀원 유지 + 없는 샘플 팀원만 추가
+  if (!Array.isArray(state.members)) state.members = [];
+  const sampleMembers = [
+    { name: '최수연', preferredRole: '발표', avatar: '🐰' },
+    { name: '김민우', preferredRole: '자료조사', avatar: '🐻' },
+    { name: '이지은', preferredRole: 'PPT 제작', avatar: '🐱' }
+  ];
+
+  let addedMembers = 0;
+  sampleMembers.forEach(sm => {
+    const exists = state.members.some(m => m.name === sm.name);
+    if (!exists) {
+      state.members.push({
+        id: 'm_' + Date.now() + Math.random().toString(36).substr(2, 4),
+        name: sm.name,
+        preferredRole: sm.preferredRole,
+        avatar: sm.avatar,
+        colorIndex: state.members.length % 5
+      });
+      addedMembers++;
+    }
+  });
+
+  // 4. 기존 등록된 업무 유지 + 없는 샘플 업무만 추가
+  if (!Array.isArray(state.tasks)) state.tasks = [];
+  const sampleTasks = [
+    { title: '기업 3개년 재무제표 수집 및 기초 정리', diff: 'A', score: 3, status: '진행 중', progress: 50, dueDate: '12.02', isCarriedOver: false },
+    { title: '재무비율 분석 보고서 본문 작성', diff: 'A', score: 3, status: '미시작', progress: 0, dueDate: '12.05', isCarriedOver: false },
+    { title: '경쟁사 동종업계 동향 자료조사', diff: 'B', score: 2, status: '완료', progress: 100, dueDate: '12.01', isCarriedOver: false },
+    { title: '중간 발표 슬라이드 PPT 템플릿 및 시각화', diff: 'B', score: 2, status: '미시작', progress: 0, dueDate: '12.04', isCarriedOver: false },
+    { title: '발표 대본 작성 및 Q&A 예상 질문 정리', diff: 'C', score: 1, status: '미시작', progress: 0, dueDate: '12.06', isCarriedOver: false },
+    { title: '참고문헌 및 출처 각주 정리', diff: 'C', score: 1, status: '완료', progress: 100, dueDate: '12.01', isCarriedOver: false }
+  ];
+
+  let addedTasks = 0;
+  sampleTasks.forEach(st => {
+    const exists = state.tasks.some(t => t.title === st.title);
+    if (!exists) {
+      state.tasks.push({
+        id: 't_' + Date.now() + Math.random().toString(36).substr(2, 4),
+        title: st.title,
+        diff: st.diff,
+        score: st.score,
+        status: st.status,
+        progress: st.progress,
+        dueDate: st.dueDate,
+        isCarriedOver: st.isCarriedOver,
+        memberId: null,
+        dayAssigned: state.currentDay || 1
+      });
+      addedTasks++;
+    }
+  });
+
+  // 5. 이미 분담표가 생성된 상태(화면 2~4)인 경우, 새로 추가된 업무만 공정하게 추가 배분
+  if (state.isInitialized && state.members.length > 0) {
+    state.tasks = balanceUnassignedTasks(state.members, state.tasks);
+  }
+
+  // 6. activeMemberId 보정
+  if (!state.activeMemberId && state.members.length > 0) {
+    state.activeMemberId = state.members[0].id;
+  }
+
   saveState();
+
+  const notices = [];
+  if (addedMembers > 0) notices.push(`팀원 ${addedMembers}명`);
+  if (addedTasks > 0) notices.push(`업무 ${addedTasks}개`);
+
+  if (notices.length > 0) {
+    alert(`기존 데이터를 안전하게 유지하고, ${notices.join(', ')}의 샘플을 추가했습니다! ✨`);
+  } else {
+    alert('기존 데이터에 이미 샘플 팀원과 업무가 모두 포함되어 있습니다! ✨');
+  }
 }
 
 function escapeHtml(str) {
